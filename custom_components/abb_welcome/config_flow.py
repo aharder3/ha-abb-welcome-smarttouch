@@ -46,13 +46,11 @@ from .portal import (
     default_client_name,
     derive_identity,
     discover_welcome_device,
+    enroll_client,
     gateway_authorize,
     gateway_local_info,
-    generate_keypair_and_csr,
     parse_acl_update,
     poll_acl_update,
-    request_certificate,
-    resolve_portal_url,
     send_connect_event,
 )
 
@@ -610,19 +608,16 @@ class ABBWelcomeConfigFlow(ConfigFlow, domain=DOMAIN):
     def _do_pairing_setup(self) -> None:
         """Synchronous helper for the portal-side setup steps."""
         self._client_name = default_client_name()
-        priv_pem, csr_pem, _ = generate_keypair_and_csr(self._username)
-        self._private_key_pem = priv_pem
-
-        self._portal_url = resolve_portal_url(self._username)
-        self._cert_pem = request_certificate(
+        # Keep the typed username untouched so a later retry of the form starts
+        # from it; the SIP identity needs the one the portal accepted.
+        (
+            portal_username,
             self._portal_url,
-            self._username,
-            self._password,
-            csr_pem,
-            self._client_name,
-        )
+            self._private_key_pem,
+            self._cert_pem,
+        ) = enroll_client(self._username, self._password, self._client_name)
 
-        identity = derive_identity(self._cert_pem, self._username)
+        identity = derive_identity(self._cert_pem, portal_username)
         self._sip_username = identity["sip_username"]
         self._fingerprint = identity["fingerprint_sha1"]
         self._own_uuid = identity["own_portal_uuid"]
