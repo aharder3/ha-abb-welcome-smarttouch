@@ -312,7 +312,8 @@ works with **Fast**, you can leave it there for the lowest-latency setup.
 - **Cannot reach the gateway web admin on HTTPS port 443**: check the gateway IP
   and that Home Assistant can route to it.
 - **Invalid portal credentials**: the MyBuildings portal rejected the username or
-  password.
+  password. The portal login can be case-sensitive; if the username is rejected as
+  typed, setup retries it once in lower case.
 - **Gateway admin password is wrong**: log into `https://<gateway-ip>/` manually
   as `admin` to confirm the password.
 - **Could not read the gateway's portal UUID**: fill in **Gateway Portal UUID**

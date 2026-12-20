@@ -159,6 +159,10 @@ class PortalError(Exception):
     """Raised when a portal API call fails."""
 
 
+class PortalAuthError(PortalError):
+    """Raised when the portal rejects the username/password."""
+
+
 def generate_keypair_and_csr(username: str) -> tuple[bytes, bytes, rsa.RSAPrivateKey]:
     """Generate an RSA-2048 keypair and a CSR with subject CN=username.
 
@@ -233,7 +237,7 @@ def request_certificate(
     _http_trace(resp, "cert/request")
     _log(logging.INFO, "Cert response: HTTP %d (%d bytes)", resp.status_code, len(resp.content))
     if resp.status_code == 401:
-        raise PortalError("Portal authentication failed (HTTP 401) — check MyBuildings username/password")
+        raise PortalAuthError("Portal authentication failed (HTTP 401) — check MyBuildings username/password")
     if resp.status_code not in (200, 201):
         _log(logging.ERROR, "Cert request failed body: %s", resp.text[:500])
         raise PortalError(
@@ -254,6 +258,37 @@ def request_certificate(
         return base64.b64decode(cert_field)
     except (ValueError, KeyError) as err:
         raise PortalError(f"Could not parse certificate response: {err}") from err
+
+
+def enroll_client(
+    username: str, password: str, client_name: str
+) -> tuple[str, str, bytes, bytes]:
+    """Obtain a client certificate, tolerating a differently-cased username.
+
+    The username goes into the GEO lookup hash and the HTTP Digest hash, so its
+    case matters here even though the portal website may not care.  Try it as
+    typed first; only if the portal rejects it, retry once in lower case.
+
+    Returns ``(username, portal_url, private_key_pem, cert_pem)`` with the
+    username the portal accepted, which the SIP identity is derived from.
+    """
+
+    def _attempt(name: str) -> tuple[str, str, bytes, bytes]:
+        priv_pem, csr_pem, _ = generate_keypair_and_csr(name)
+        portal_url = resolve_portal_url(name)
+        cert_pem = request_certificate(
+            portal_url, name, password, csr_pem, client_name
+        )
+        return name, portal_url, priv_pem, cert_pem
+
+    try:
+        return _attempt(username)
+    except PortalAuthError:
+        lowered = username.lower()
+        if lowered == username:
+            raise
+        _log(logging.INFO, "Portal rejected the username as typed; retrying in lower case")
+        return _attempt(lowered)
 
 
 def derive_identity(cert_pem: bytes, portal_username: str) -> dict[str, str]:
